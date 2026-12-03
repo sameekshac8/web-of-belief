@@ -1,22 +1,18 @@
-import java.util.Random;
-
 /**
- * Milestone 1: build one web, drop a few random minds into it, and watch them settle.
+ * Milestone 1 demo: build one web, drop a few random minds into it, and watch them settle.
  *
- * Run it with:  ./run.sh
+ * Run with:  ./run.sh       (speed tests: ./bench.sh)
  */
 public class Main {
 
     public static void main(String[] args) {
         Config config = new Config();
-        Random rng = new Random(config.seed);
-
-        Web web = Web.generate(config, rng);
+        Web web = Web.generate(config, config.seed);
         describeWeb(web);
 
         for (int mind = 1; mind <= 3; mind++) {
-            Agent agent = new Agent(web, config, rng);
-            watchSettle(mind, agent, web, config, rng);
+            Agent agent = new Agent(web, config, Population.seedFor(config.seed, mind));
+            watchSettle(mind, agent, config);
         }
     }
 
@@ -38,7 +34,7 @@ public class Main {
         System.out.println();
     }
 
-    private static void watchSettle(int mind, Agent agent, Web web, Config config, Random rng) {
+    private static void watchSettle(int mind, Agent agent, Config config) {
         System.out.printf("%n=== Mind #%d ===%n", mind);
         double start = agent.dissonance();
         System.out.printf("round   0   dissonance %7.3f   (random starting beliefs)%n", start);
@@ -46,9 +42,9 @@ public class Main {
         int round = 0;
         double biggestChange;
         do {
-            biggestChange = agent.settleOneRound(config, rng, null);
+            biggestChange = agent.settleOneRound(config, null);
             round++;
-            if (round <= 10 || round % 10 == 0) {
+            if (round <= 5 || round % 10 == 0) {
                 System.out.printf("round %3d   dissonance %7.3f   biggest move %.4f%n",
                         round, agent.dissonance(), biggestChange);
             }
@@ -57,6 +53,6 @@ public class Main {
         System.out.printf("Settled after %d rounds. Dissonance %.3f -> %.3f%n",
                 round, start, agent.dissonance());
         System.out.printf("Matches the web's hidden worldview on %.0f%% of beliefs%n",
-                100 * agent.matchWith(web));
+                100 * agent.matchWithHiddenWorldview());
     }
 }

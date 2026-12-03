@@ -222,15 +222,45 @@ All of these live in one `Config` class.
 
 ---
 
+## 8.5 Performance (a first-class goal)
+
+Java was chosen for speed, so speed is designed in, not bolted on:
+
+- **Sparse storage:** the web is stored as compressed sparse rows (CSR), with work
+  proportional to links, not beliefs².
+- **Flat arrays, no boxing, no allocation** in hot loops.
+- **Parallel minds:** every mind owns its own random generator, so whole populations
+  settle on all cores with bit-for-bit reproducible results.
+- **Verified:** fast code is checked against a slow, obviously-correct reference
+  (`DenseReference`), and `./bench.sh` measures every change.
+
+**M1 measurements** (Apple M3, 8 cores):
+- one settling round on a 10,000-belief web: 0.16 ms (vs. 69 ms for the grid version,
+  **434× faster**), and 0.5 MB (vs. 800 MB)
+- 100,000-belief webs work (2 ms per round); the grid version would need 80 GB
+- **10,000 minds × 1,000 beliefs settle completely in 9 s** on all cores
+  (44 s on one), at about 200 million belief updates per second
+
+**Scale target for population experiments:** 10,000 minds per configuration, so
+20 seeds × 5 strategies is about 15 minutes, not days.
+
+---
+
 ## 9. Code layout
 
 ```
 web-of-belief/
   DESIGN.md                   ← this file
+  CLAUDE.md                   ← working rules for AI assistants on this repo
+  LEARN-M1.md                 ← code walkthrough + exercises, one per milestone
+  check.sh / run.sh / bench.sh
   src/
-    Main.java                 ← runs experiments, writes CSVs
+    Main.java                 ← milestone demo
+    Checks.java               ← self-checks (known answers, fast vs. reference, reproducibility)
+    Benchmark.java            ← speed tests
+    DenseReference.java       ← slow, obviously-correct version for checking
     Config.java
-    Web.java                  ← propositions + weighted edges; generate(); centrality()
+    Web.java                  ← CSR storage; generate(); Builder for hand-made webs
     Agent.java                ← credences, entrenchment; settle(); dissonance()
     Argument.java             ← target, direction, strength (a Java record)
     Debate.java               ← in-the-room / next-morning procedure; returns an outcome
@@ -258,9 +288,10 @@ web-of-belief/
 
 Each one runs and does something visible before moving on.
 
-- [ ] **M1: One mind settles.** Web (random graph), Agent with random credences. Call
-      `settle()` and print dissonance each round. It should fall and then level off.
-      *Learn: 2D arrays / adjacency lists, loops until convergence, Math.tanh.*
+- [x] **M1: One mind settles, fast.** CSR web, Agent, parallel Population, reference
+      checks, benchmarks. See `LEARN-M1.md`.
+      *Learn: sparse vs. dense graphs, prefix sums, Fisher-Yates, loops until
+      convergence, reproducible parallelism, reference testing, honest benchmarking.*
 - [ ] **M2: One argument.** Apply pressure, settle, remove, settle again. Print a little
       "debate report": before / in the room / next morning, plus the outcome.
       *Learn: records, enums, copying state (deep copy vs. reference!).*

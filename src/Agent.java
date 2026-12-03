@@ -1,30 +1,46 @@
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Random;
+import java.util.SplittableRandom;
 
 /**
  * One mind: how strongly it holds each proposition, and how hard each belief is to move.
  *
- * credence[i]     : -1 (confident it's false) ... 0 (unsure) ... +1 (confident it's true)
- * entrenchment[i] :  0 (moves freely) ... 1 (never moves)
+ *   credence[i]     : -1 (confident it's false) ... 0 (unsure) ... +1 (confident it's true)
+ *   entrenchment[i] :  0 (moves freely) ... 1 (never moves)
+ *
+ * PERFORMANCE NOTES (why the code looks the way it does)
+ *
+ * 1. Plain double[] and int[] everywhere. No List<Double>/List<Integer>: those store
+ *    every number as a separate object ("boxing"), scattered around memory. Plain
+ *    arrays sit in one contiguous block that the CPU reads very fast.
+ *
+ * 2. Each mind owns its own random number generator, seeded once. Two consequences:
+ *    - Minds never share a generator, so thousands can settle IN PARALLEL with no locking.
+ *    - Results are identical whether we run 1 thread or 8 (Checks proves this).
+ *
+ * 3. The update order array is allocated ONCE and reshuffled each round. Creating
+ *    objects inside a loop that runs millions of times makes the garbage collector work hard.
  */
-public class Agent {
+public final class Agent {
 
     private final Web web;
     private final double[] credence;
     private final double[] entrenchment;
     private final double openness;
+    private final SplittableRandom rng;
+    private final int[] order;
 
-    /** A mind with random starting beliefs. */
-    public Agent(Web web, Config config, Random rng) {
+    /** A mind with random starting beliefs. The same seed always gives the same mind. */
+    public Agent(Web web, Config config, long seed) {
         this.web = web;
-        this.credence = new double[web.size()];
-        this.entrenchment = new double[web.size()];
+        this.rng = new SplittableRandom(seed);
         this.openness = config.openness;
-        for (int i = 0; i < web.size(); i++) {
-            credence[i] = rng.nextDouble() * 2 - 1;  // uniform in [-1, 1]
+        int n = web.size();
+        this.credence = new double[n];
+        this.entrenchment = new double[n];
+        this.order = new int[n];
+        for (int i = 0; i < n; i++) {
+            credence[i] = rng.nextDouble(-1.0, 1.0);
             entrenchment[i] = config.baseEntrenchment;
+            order[i] = i;
         }
     }
 
@@ -44,16 +60,16 @@ public class Agent {
         entrenchment[i] = value;
     }
 
-    /** A COPY of all credences, so callers can't accidentally change this mind. */
+    /** A COPY of all credences, so callers can't change this mind by accident. */
     public double[] credences() {
         return credence.clone();
     }
 
     /**
-     * How closely this mind matches a worldview, ignoring which "side" it's on:
-     * 1.0 = every belief has the same sign as the worldview (or every one the opposite).
+     * How closely this mind matches the web's hidden worldview, ignoring which side
+     * it's on: 1.0 = every belief has the same sign (or every one the opposite).
      */
-    public double matchWith(Web web) {
+    public double matchWithHiddenWorldview() {
         int same = 0;
         for (int i = 0; i < credence.length; i++) {
             if (Math.signum(credence[i]) == web.hiddenWorldview(i)) {
@@ -69,65 +85,102 @@ public class Agent {
     // ------------------------------------------------------------------
 
     /**
-     * How uncomfortable this mind is.
+     * How uncomfortable this mind is (lower = more coherent):
      *
-     *   dissonance = - (sum over every linked pair i < j of  weight(i, j) * credence[i] * credence[j])
+     *   dissonance = - sum over every link (i, j) of  weight * credence[i] * credence[j]
      *
-     * Two supporting beliefs both held: negative term (comfortable).
-     * Two beliefs in tension both held: positive term (uncomfortable).
-     * Lower is more coherent.
+     * Every link is stored twice in the web (once from each end), so we only count
+     * it from its smaller end (j > i), which counts each link exactly once.
      */
     public double dissonance() {
-        // TODO (exercise 1)
-        // Hints:
-        //   - web.size() is the number of beliefs; web.weight(i, j) is the link between i and j.
-        //   - Use two nested loops. Start the inner loop at j = i + 1 so each pair is
-        //     counted once (j = 0 would count every link twice, and i == j isn't a link).
-        //   - Don't forget the minus sign at the end.
-        return 0;
+        int[] start = web.start;
+        int[] neighbor = web.neighbor;
+        double[] weight = web.weight;
+
+        double total = 0;
+        for (int i = 0; i < credence.length; i++) {
+            for (int k = start[i]; k < start[i + 1]; k++) {
+                int j = neighbor[k];
+                if (j > i) {
+                    total += weight[k] * credence[i] * credence[j];
+                }
+            }
+        }
+        return -total;
     }
 
     /**
-     * One round of settling: update every belief once, in a random order.
+     * One round of settling: update every belief once, in a fresh random order.
      *
      * For each belief i:
-     *   pull   = sum over all j of weight(i, j) * credence[j]   (+ pressure[i] if pressure isn't null)
+     *   pull   = sum over i's neighbors j of weight * credence[j]   (+ pressure[i])
      *   target = tanh(gain * pull)
      *   credence[i] += (1 - entrenchment[i]) * openness * rate * (target - credence[i])
      *
      * @param pressure outside pushes on each belief (from an argument), or null for none
      * @return the biggest change made to any single belief this round
      */
-    public double settleOneRound(Config config, Random rng, double[] pressure) {
-        // TODO (exercise 2)
-        // Steps:
-        //   1. Make a List<Integer> holding 0, 1, ..., web.size() - 1.
-        //   2. Shuffle it with Collections.shuffle(list, rng). Using OUR rng (not a new
-        //      Random) is what makes runs reproducible.
-        //   3. Keep a variable for the biggest change so far, starting at 0.
-        //   4. For each i in the shuffled list:
-        //        - add up pull from every j (a link of 0 adds nothing, so looping over all j is fine)
-        //        - if pressure != null, add pressure[i]
-        //        - target = Math.tanh(config.gain * pull)
-        //        - work out the change, apply it to credence[i]
-        //        - update the biggest change, using Math.abs: a move of -0.3 counts as 0.3
-        //   5. Return the biggest change.
-        // Note: update credence[i] immediately, so later beliefs in the same round see
-        // the new value. (That's on purpose: it's how a mind actually works through
-        // things one at a time, and it keeps settling stable.)
-        return 0;
+    public double settleOneRound(Config config, double[] pressure) {
+        shuffleOrder();
+        return settleInOrder(config, pressure, order);
     }
 
     /**
-     * Settle completely: keep calling settleOneRound until the biggest change in a round
-     * is below config.tolerance, or config.maxRounds rounds have passed.
+     * Fisher-Yates shuffle: walk backwards, swapping each slot with a random earlier
+     * one (or itself). Every ordering is equally likely, it takes one pass, and it
+     * creates no new objects.
+     */
+    private void shuffleOrder() {
+        for (int i = order.length - 1; i > 0; i--) {
+            int j = rng.nextInt(i + 1);
+            int tmp = order[i];
+            order[i] = order[j];
+            order[j] = tmp;
+        }
+    }
+
+    /**
+     * The update itself, in a given order. Package-private so Checks can feed the
+     * exact same order to the slow reference version and compare results.
+     */
+    double settleInOrder(Config config, double[] pressure, int[] updateOrder) {
+        // Copy fields into local variables: short names for the formula, and the
+        // compiler can keep them in CPU registers during the loop.
+        int[] start = web.start;
+        int[] neighbor = web.neighbor;
+        double[] weight = web.weight;
+        double gain = config.gain;
+        double step = openness * config.rate;
+
+        double biggestChange = 0;
+        for (int i : updateOrder) {
+            double pull = (pressure == null) ? 0 : pressure[i];
+            for (int k = start[i]; k < start[i + 1]; k++) {
+                pull += weight[k] * credence[neighbor[k]];
+            }
+            double target = Math.tanh(gain * pull);
+            double change = (1 - entrenchment[i]) * step * (target - credence[i]);
+            credence[i] += change;  // updated immediately: later beliefs this round see it
+            biggestChange = Math.max(biggestChange, Math.abs(change));
+        }
+        return biggestChange;
+    }
+
+    /**
+     * Settle completely: repeat rounds until no belief moves more than
+     * config.tolerance, or config.maxRounds have passed.
      *
      * @return how many rounds it took
      */
-    public int settle(Config config, Random rng, double[] pressure) {
-        // TODO (exercise 3)
-        // A loop that calls settleOneRound, counts rounds, and stops on either condition.
-        // About 6 lines. A while loop with a break works well.
-        return 0;
+    public int settle(Config config, double[] pressure) {
+        int rounds = 0;
+        while (rounds < config.maxRounds) {
+            double biggestChange = settleOneRound(config, pressure);
+            rounds++;
+            if (biggestChange < config.tolerance) {
+                break;
+            }
+        }
+        return rounds;
     }
 }
