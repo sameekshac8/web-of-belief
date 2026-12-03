@@ -164,6 +164,116 @@ public class Checks {
         check("parallel settling gives EXACTLY the same result as one core",
                 serial.fingerprint() == parallel.fingerprint());
 
+        // ---------------- 5. M2: copies and debates ----------------
+
+        Agent original = new Agent(shared, config, 11);
+        original.settle(config, null);
+        double originalFirst = original.credence(0);
+        Agent copy = original.copy(12);
+        copy.setCredence(0, -originalFirst);
+        Debate.argue(copy, new Argument(1, 1, 3), config);
+        check("copy() is deep: changing and arguing with the copy leaves the original alone",
+                original.credence(0) == originalFirst);
+
+        boolean badDirection = false;
+        try {
+            new Argument(0, 0, 1);
+        } catch (IllegalArgumentException e) {
+            badDirection = true;
+        }
+        check("Argument rejects a direction that isn't +1 or -1", badDirection);
+
+        // A lone belief has no web to hold it: the push moves it, then it relaxes back.
+        Agent alone = new Agent(new Web.Builder(1).build(), config, 1);
+        alone.setCredence(0, 0);
+        DebateReport lone = Debate.argue(alone, new Argument(0, 1, 2), config);
+        check("lone belief: moves in the room...", lone.targetShiftInRoom() > 0.5);
+        check("...and is ABSORBED by morning (nothing holds the new view)",
+                lone.outcome() == Outcome.ABSORBED);
+
+        // A fully entrenched target never moves at all.
+        Agent stubborn = new Agent(chain, config, 1);
+        stubborn.setCredence(0, 0.9);
+        stubborn.setCredence(1, 0.9);
+        stubborn.setEntrenchment(0, 1.0);
+        DebateReport frozenReport = Debate.argue(stubborn, new Argument(0, -1, 4), config);
+        check("entrenched target -> ABSORBED with zero movement",
+                frozenReport.outcome() == Outcome.ABSORBED && close(frozenReport.targetShiftInRoom(), 0));
+
+        // The web pulls it back: target supported by an immovable belief.
+        Agent anchored = new Agent(chain, config, 1);
+        anchored.setCredence(0, 1);
+        anchored.setEntrenchment(0, 1.0);
+        anchored.setCredence(1, 0.9);
+        anchored.settle(config, null);
+        DebateReport pulledBack = Debate.argue(anchored, new Argument(1, -1, 1), config);
+        check("target anchored by an immovable supporter: moves in room, ABSORBED by morning",
+                pulledBack.targetShiftInRoom() > 0.3 && pulledBack.outcome() == Outcome.ABSORBED);
+
+        // A free pair of mutual supporters, among 8 unrelated beliefs: both flip and
+        // hold each other up. 2 of 10 flipped is under 25%, so it's MOVED, not CONVERSION.
+        Web pairOfTen = new Web.Builder(10).link(0, 1, 1).build();
+        Agent pairMind = new Agent(pairOfTen, config, 1);
+        for (int i = 0; i < 10; i++) {
+            pairMind.setCredence(i, 0);
+        }
+        pairMind.setCredence(0, 0.9);
+        pairMind.setCredence(1, 0.9);
+        pairMind.settle(config, null);
+        DebateReport pairReport = Debate.argue(pairMind, new Argument(0, -1, 4), config);
+        check("mutually supporting pair flips together and stays -> MOVED",
+                pairReport.outcome() == Outcome.MOVED && pairReport.morning()[1] < 0);
+
+        // A clique of 4 mutual supporters PROTECTS an attacked member: even a huge push
+        // flips only the target in the room, and the other three pull it back by morning.
+        // (Originally expected CONVERSION here. The model disagreed, and the model was right.)
+        Web clique = new Web.Builder(4).link(0, 1, 1).link(0, 2, 1).link(0, 3, 1)
+                .link(1, 2, 1).link(1, 3, 1).link(2, 3, 1).build();
+        Agent cliqueMind = new Agent(clique, config, 1);
+        for (int i = 0; i < 4; i++) {
+            cliqueMind.setCredence(i, 0.9);
+        }
+        cliqueMind.settle(config, null);
+        DebateReport cliqueReport = Debate.argue(cliqueMind, new Argument(0, -1, 8), config);
+        check("tight clique shields its attacked member -> ABSORBED even at strength 8",
+                cliqueReport.outcome() == Outcome.ABSORBED && cliqueReport.inRoom()[0] < 0);
+
+        // A star: one hub, three beliefs that rest ONLY on it. Topple the hub, and
+        // everything resting on it falls too, and stays fallen.
+        Web star = new Web.Builder(4).link(0, 1, 1).link(0, 2, 1).link(0, 3, 1).build();
+        Agent starMind = new Agent(star, config, 1);
+        for (int i = 0; i < 4; i++) {
+            starMind.setCredence(i, 0.9);
+        }
+        starMind.settle(config, null);
+        DebateReport starReport = Debate.argue(starMind, new Argument(0, -1, 8), config);
+        check("toppling the hub of a star -> CONVERSION (" + starReport.outcome() + ")",
+                starReport.outcome() == Outcome.CONVERSION);
+
+        // classify() checks in the right order.
+        check("classify: many flips wins over everything -> CONVERSION",
+                Debate.classify(1, 10, 10, 30, config) == Outcome.CONVERSION);
+        check("classify: moved away from the argument -> BACKFIRE",
+                Debate.classify(-0.5, 0, 0, 30, config) == Outcome.BACKFIRE);
+        check("classify: barely moved, nothing else changed -> ABSORBED",
+                Debate.classify(0.1, 0, 0, 30, config) == Outcome.ABSORBED);
+        check("classify: target held but others changed -> DEFLECTED",
+                Debate.classify(0.1, 2, 2, 30, config) == Outcome.DEFLECTED);
+        check("classify: moved with 3 others -> RIPPLE",
+                Debate.classify(0.5, 3, 0, 30, config) == Outcome.RIPPLE);
+        check("classify: moved alone -> MOVED",
+                Debate.classify(0.5, 1, 0, 30, config) == Outcome.MOVED);
+
+        // The experiment gives identical numbers on one core and on all of them.
+        var serialRun = M2Experiment.run(config, 2, 100, new double[] {1, 4}, false);
+        var parallelRun = M2Experiment.run(config, 2, 100, new double[] {1, 4}, true);
+        boolean same = true;
+        for (int k = 0; k < serialRun.size(); k++) {
+            same &= java.util.Arrays.equals(serialRun.get(k).outcomeCounts(), parallelRun.get(k).outcomeCounts())
+                    && serialRun.get(k).meanRevertGap() == parallelRun.get(k).meanRevertGap();
+        }
+        check("M2 experiment: parallel == serial, exactly", same);
+
         // ---------------- Summary ----------------
         System.out.printf("%n%d passed, %d failed%n", passed, failed);
         if (failed > 0) {

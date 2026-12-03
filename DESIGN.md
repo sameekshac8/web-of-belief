@@ -135,7 +135,8 @@ quietly revert later. The web pulls them back.
 
 | Outcome | Meaning |
 |---|---|
-| **Absorbed** | belief `t` is back near where it started by the next morning |
+| **Absorbed** | belief `t` is back near where it started by the next morning, and nothing else changed |
+| **Deflected** *(added in M2)* | belief `t` survived, but other beliefs changed to protect it (Lakatos's protective belt) |
 | **Moved** | `t` changed and stayed changed, with few other beliefs affected |
 | **Ripple** | `t` changed and pulled ≥ 3 other beliefs with it |
 | **Conversion** | ≥ 25% of all beliefs flipped sign at once |
@@ -264,7 +265,10 @@ web-of-belief/
     Agent.java                ← credences, entrenchment; settle(); dissonance()
     Argument.java             ← target, direction, strength (a Java record)
     Debate.java               ← in-the-room / next-morning procedure; returns an outcome
-    Outcome.java              ← enum: ABSORBED, MOVED, RIPPLE, CONVERSION, BACKFIRE
+    Outcome.java              ← enum: ABSORBED, DEFLECTED, MOVED, RIPPLE, CONVERSION, BACKFIRE
+    DebateReport.java         ← before / in room / morning snapshots (a record)
+    M1Demo.java, Main.java    ← milestone demos (Main = latest)
+    M2Experiment.java         ← strength × target sweep → results/m2_strength_sweep.csv
     Population.java           ← many agents debating over time
     Metrics.java
     strategies/
@@ -292,9 +296,11 @@ Each one runs and does something visible before moving on.
       checks, benchmarks. See `LEARN-M1.md`.
       *Learn: sparse vs. dense graphs, prefix sums, Fisher-Yates, loops until
       convergence, reproducible parallelism, reference testing, honest benchmarking.*
-- [ ] **M2: One argument.** Apply pressure, settle, remove, settle again. Print a little
-      "debate report": before / in the room / next morning, plus the outcome.
-      *Learn: records, enums, copying state (deep copy vs. reference!).*
+- [x] **M2: One argument.** In the room / next morning, six outcomes (DEFLECTED added after
+      the model showed the protective belt), strength × target sweep with a strength-0
+      control, CSV + R chart. See `LEARN-M2.md`.
+      *Learn: records, enums, switch expressions, deep vs. shallow copy, paired designs,
+      deterministic parallel totals, controls.*
 - [ ] **M3: Strategies.** Strategy interface plus RandomTopic, CoreAttack and PeripheryFirst.
       1,000 listeners each. Run E1. **First real result.**
       *Learn: interfaces, sorting by centrality, CSV output, R.*

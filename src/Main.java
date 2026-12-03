@@ -1,58 +1,62 @@
 /**
- * Milestone 1 demo: build one web, drop a few random minds into it, and watch them settle.
+ * Milestone 2 demo: one mind, one argument, told as a story.
  *
- * Run with:  ./run.sh       (speed tests: ./bench.sh)
+ * The same settled mind (a fresh copy each time) hears three arguments:
+ *   1. against its most central belief, at normal strength
+ *   2. against its least central belief, at normal strength
+ *   3. against its most central belief, 10x harder
+ *
+ * Run with:  ./run.sh            (the full experiment: ./run.sh M2Experiment)
  */
 public class Main {
 
     public static void main(String[] args) {
         Config config = new Config();
         Web web = Web.generate(config, config.seed);
-        describeWeb(web);
+        Agent mind = new Agent(web, config, Population.seedFor(config.seed, 1));
+        mind.settle(config, null);
 
-        for (int mind = 1; mind <= 3; mind++) {
-            Agent agent = new Agent(web, config, Population.seedFor(config.seed, mind));
-            watchSettle(mind, agent, config);
-        }
+        Integer[] byCentrality = web.beliefsByCentrality();
+        int core = byCentrality[0];
+        int periphery = byCentrality[byCentrality.length - 1];
+
+        System.out.printf("A settled mind: %d beliefs. Dissonance %.2f.%n",
+                web.size(), mind.dissonance());
+        System.out.printf("Most central belief: P%d (centrality %.2f). Least central: P%d (%.2f).%n",
+                core, web.centrality(core), periphery, web.centrality(periphery));
+
+        tell("1. Against the CORE, normal strength", mind.copy(101),
+                Argument.against(mind, core, config.argumentStrength), web, config);
+        tell("2. Against the PERIPHERY, normal strength", mind.copy(102),
+                Argument.against(mind, periphery, config.argumentStrength), web, config);
+        tell("3. Against the CORE, 10x strength", mind.copy(103),
+                Argument.against(mind, core, 10 * config.argumentStrength), web, config);
     }
 
-    private static void describeWeb(Web web) {
-        System.out.println("=== The web ===");
-        System.out.printf("%d beliefs, %d links (%d of them tensions)%n",
-                web.size(), web.linkCount(), web.tensionCount());
+    private static void tell(String title, Agent listener, Argument argument, Web web, Config config) {
+        DebateReport r = Debate.argue(listener, argument, config);
+        int t = argument.target();
 
-        Integer[] order = web.beliefsByCentrality();
-        System.out.print("Core (most central): ");
-        for (int k = 0; k < 5; k++) {
-            System.out.printf("P%d (%.2f)  ", order[k], web.centrality(order[k]));
-        }
-        System.out.println();
-        System.out.print("Periphery (least central): ");
-        for (int k = web.size() - 5; k < web.size(); k++) {
-            System.out.printf("P%d (%.2f)  ", order[k], web.centrality(order[k]));
-        }
-        System.out.println();
-    }
+        System.out.printf("%n=== %s ===%n", title);
+        System.out.printf("Arguing that P%d is %s (strength %.1f)%n",
+                t, argument.direction() > 0 ? "TRUE" : "FALSE", argument.strength());
+        System.out.printf("%8s %10s | %7s %8s %8s%n", "belief", "centrality", "before", "in room", "morning");
 
-    private static void watchSettle(int mind, Agent agent, Config config) {
-        System.out.printf("%n=== Mind #%d ===%n", mind);
-        double start = agent.dissonance();
-        System.out.printf("round   0   dissonance %7.3f   (random starting beliefs)%n", start);
-
-        int round = 0;
-        double biggestChange;
-        do {
-            biggestChange = agent.settleOneRound(config, null);
-            round++;
-            if (round <= 5 || round % 10 == 0) {
-                System.out.printf("round %3d   dissonance %7.3f   biggest move %.4f%n",
-                        round, agent.dissonance(), biggestChange);
+        for (int i = 0; i < r.before().length; i++) {
+            boolean moved = Math.abs(r.inRoom()[i] - r.before()[i]) > 0.1
+                    || Math.abs(r.morning()[i] - r.before()[i]) > 0.1;
+            if (i == t || moved) {
+                System.out.printf("%8s %10.2f | %+7.2f %+8.2f %+8.2f%s%n",
+                        "P" + i, web.centrality(i), r.before()[i], r.inRoom()[i], r.morning()[i],
+                        i == t ? "   <- target" : "");
             }
-        } while (biggestChange >= config.tolerance && round < config.maxRounds);
+        }
 
-        System.out.printf("Settled after %d rounds. Dissonance %.3f -> %.3f%n",
-                round, start, agent.dissonance());
-        System.out.printf("Matches the web's hidden worldview on %.0f%% of beliefs%n",
-                100 * agent.matchWithHiddenWorldview());
+        System.out.printf("Dissonance: %.2f before, %.2f in the room, %.2f next morning%n",
+                r.dissonanceBefore(), r.dissonanceInRoom(), r.dissonanceMorning());
+        System.out.printf("Target moved %+.2f in the room, %+.2f by morning (lost overnight: %.2f)%n",
+                r.targetShiftInRoom(), r.targetShiftMorning(), r.revertGap());
+        System.out.printf("Other beliefs changed: %d. Beliefs flipped: %d.%n", r.rippleSize(), r.flipped());
+        System.out.printf("OUTCOME: %s (%s)%n", r.outcome(), r.outcome().meaning());
     }
 }

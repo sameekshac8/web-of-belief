@@ -43,6 +43,20 @@ public class Config {
     /** General willingness to update (0 = never, 1 = fully). */
     public double openness = 1.0;
 
+    // ----- Arguments and debates -----
+
+    /** How hard an argument pushes on its target belief. */
+    public double argumentStrength = 1.0;
+
+    /** A belief counts as "changed" if it moved more than this (on the -1..+1 scale). */
+    public double changeThreshold = 0.3;
+
+    /** A RIPPLE needs at least this many OTHER beliefs to change. */
+    public int rippleMinimum = 3;
+
+    /** A CONVERSION needs at least this fraction of all beliefs to flip sign. */
+    public double conversionFraction = 0.25;
+
     // ----- Reproducibility -----
 
     /** Same seed = exactly the same run, every time. */

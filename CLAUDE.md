@@ -28,7 +28,9 @@ Speed was the reason for Java. Do not let it drift.
 
 ## Commands
 - `./check.sh`: compile and run all self-checks
-- `./run.sh`: milestone demo
+- `./run.sh`: latest milestone demo (`Main`); `./run.sh ClassName` runs any other program
+- `./run.sh M2Experiment` then `Rscript analysis/m2_plot.R`: M2 sweep and chart
+- Every experiment includes a no-effect control condition (e.g. strength 0)
 - `./bench.sh`: speed tests
 
 ## Never in files

@@ -44,9 +44,41 @@ public final class Agent {
         }
     }
 
+    /**
+     * A DEEP copy: the new mind gets its OWN arrays with the same numbers, so changing
+     * one mind never affects the other. It shares only the web, which never changes.
+     *
+     * The trap this avoids, a SHALLOW copy:
+     *     copy.credence = this.credence;   // both minds now point at the SAME array!
+     * Arguing with the copy would silently rewrite the original too.
+     *
+     * The copy gets a fresh random generator from `seed`, so it's reproducible but
+     * doesn't replay the original's random numbers.
+     */
+    public Agent copy(long seed) {
+        return new Agent(this, seed);
+    }
+
+    private Agent(Agent original, long seed) {
+        this.web = original.web;                          // shared on purpose: immutable
+        this.credence = original.credence.clone();        // own copy
+        this.entrenchment = original.entrenchment.clone(); // own copy
+        this.openness = original.openness;
+        this.rng = new SplittableRandom(seed);
+        this.order = new int[credence.length];            // own scratch space
+        for (int i = 0; i < order.length; i++) {
+            order[i] = i;
+        }
+    }
+
     // ------------------------------------------------------------------
     // Getters and setters
     // ------------------------------------------------------------------
+
+    /** Number of beliefs this mind holds. */
+    public int size() {
+        return credence.length;
+    }
 
     public double credence(int i) {
         return credence[i];

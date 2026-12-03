@@ -195,7 +195,7 @@ and it's how you test your tests.
 
 ### One change by hand
 Add a method `int undecidedCount(double threshold)` to `Agent` that returns how many
-beliefs have `|credence| < threshold`. Print it in `Main` after each mind settles
+beliefs have `|credence| < threshold`. Print it in `M1Demo` after each mind settles
 (threshold 0.2). Then add a check in `Checks` with a hand-built case where you know
 the answer. I'll review it.
 
